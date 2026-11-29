@@ -10,20 +10,22 @@ Point it at JUnit XML reports from several CI runs (pytest, Playwright, Jest, Ma
 $ flaky-hunter examples/runs
 12 runs, 7 tests, 4 flaky or failing
 
-[    flaky] tests.ui.shop::test_search_narrows_list  fail=50% flip=45%  ❌✅❌✅✅✅✅❌❌✅
-[    flaky] tests.ui.chat::test_chat_replies  fail=17% flip=36%  ❌✅✅✅✅✅✅❌✅✅
-[regressed] tests.api.reviews::test_post_review  fail=42% flip=9%   ✅✅✅✅✅❌❌❌❌❌
-[   broken] tests.api.auth::test_token_expiry  fail=100% flip=0%  ❌❌❌❌❌❌❌❌❌❌
+[    flaky] tests.ui.shop::test_search_narrows_list  fail=50% flip=45%  FPFPPPPFFP
+[    flaky] tests.ui.chat::test_chat_replies  fail=17% flip=36%  FPPPPPPFPP
+[regressed] tests.api.reviews::test_post_review  fail=42% flip=9%  PPPPPFFFFF
+[   broken] tests.api.auth::test_token_expiry  fail=100% flip=0%  FFFFFFFFFF
 ```
+
+The last column is each test's last 10 results, oldest first: P for a pass, F for a failure.
 
 ## Why fail rate alone isn't enough
 
 Two tests that both failed 5 out of 12 times can mean completely different things:
 
-| History | Fail rate | Flip rate | What it really is |
+| History (P pass, F fail) | Fail rate | Flip rate | What it really is |
 |---|---:|---:|---|
-| ✅❌✅✅❌✅❌✅❌✅ | 42% | high | **Flaky**: a timing or environment problem |
-| ✅✅✅✅✅❌❌❌❌❌ | 42% | low | **Regressed**: a real bug that shipped in run 8 |
+| PFPPFPFPFP | 42% | high | **Flaky**: a timing or environment problem |
+| PPPPPFFFFF | 42% | low | **Regressed**: a real bug that shipped in run 8 |
 
 **Flip rate** (how often the result changes between consecutive runs) separates them. A regressed test needs a bug fix, and a flaky test needs a stability fix. Retrying a regression only hides it, so that difference matters a lot.
 
@@ -31,7 +33,7 @@ Two tests that both failed 5 out of 12 times can mean completely different thing
 
 | Status | Meaning | What to do |
 |---|---|---|
-| `flaky` | Passes and failures mixed | Fix the race or timing issue; quarantine if it flips 30%+ of the time (🚧) |
+| `flaky` | Passes and failures mixed | Fix the race or timing issue; quarantine if it flips 30%+ of the time (marked "quarantine") |
 | `regressed` | Passed, then failed every run since | Find what changed at the first failing run |
 | `broken` | Failed every run | A real failure, not flakiness |
 | `recovered` | Failed, then passed every run since | Fixed. Nothing to do |
