@@ -213,7 +213,7 @@ def test_cli_writes_output_file(tmp_path):
     runs_from(tmp_path, ["pass", "fail", "pass"])
     out = tmp_path / "report.md"
     assert main([str(tmp_path / "*.xml"), "--format", "markdown", "-o", str(out)]) == EXIT_OK
-    assert out.read_text().startswith("## 🔁 Flaky test report")
+    assert out.read_text().startswith("## Flaky test report")
 
 
 def test_example_data_finds_planted_problems():

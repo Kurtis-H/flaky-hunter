@@ -7,7 +7,9 @@ import json
 from flaky_hunter.analyzer import Status, TestStats
 from flaky_hunter.parser import Outcome
 
-ICONS = {Outcome.PASSED: "✅", Outcome.FAILED: "❌"}
+# P for a pass, F for a failure: plain letters, so the history reads the same in a
+# terminal, a log and a PR comment.
+ICONS = {Outcome.PASSED: "P", Outcome.FAILED: "F"}
 
 
 def _md_escape(text: str) -> str:
@@ -32,7 +34,7 @@ def to_markdown(stats: list[TestStats], run_count: int, limit: int = 20) -> str:
     regressed = [s for s in stats if s.status == Status.REGRESSED]
     broken = [s for s in stats if s.status == Status.BROKEN]
     lines = [
-        "## 🔁 Flaky test report",
+        "## Flaky test report",
         "",
         f"Analyzed **{run_count}** runs and **{len(stats)}** tests: "
         f"**{len(flaky)} flaky**, **{len(regressed)} regressed**, "
@@ -43,14 +45,15 @@ def to_markdown(stats: list[TestStats], run_count: int, limit: int = 20) -> str:
         lines += [
             "### Flaky tests",
             "",
-            "| Test | Runs | Fail rate | Flip rate | Last 10 (old → new) | Most common error |",
+            "| Test | Runs | Fail rate | Flip rate | Last 10, old to new (P pass, F fail) "
+            "| Most common error |",
             "|---|---:|---:|---:|---|---|",
         ]
         for s in flaky[:limit]:
-            flag = " 🚧" if s.quarantine_candidate else ""
+            flag = " (quarantine)" if s.quarantine_candidate else ""
             lines.append(
                 f"| `{_md_escape(s.test_id)}`{flag} | {s.runs} | "
-                f"{s.fail_rate:.0%} | {s.flip_rate:.0%} | {_spark(s.history)} | "
+                f"{s.fail_rate:.0%} | {s.flip_rate:.0%} | `{_spark(s.history)}` | "
                 f"{_md_escape(s.top_error) or '-'} |"
             )
         if len(flaky) > limit:
@@ -58,7 +61,7 @@ def to_markdown(stats: list[TestStats], run_count: int, limit: int = 20) -> str:
         if any(s.quarantine_candidate for s in flaky):
             lines += [
                 "",
-                "🚧 = quarantine candidate (5+ runs, flips at least 30% of the time).",
+                "(quarantine) = quarantine candidate (5+ runs, flips at least 30% of the time).",
             ]
         lines.append("")
     if regressed:
@@ -67,7 +70,7 @@ def to_markdown(stats: list[TestStats], run_count: int, limit: int = 20) -> str:
             first_fail = s.runs - s.history[::-1].index(Outcome.PASSED)
             lines.append(
                 f"- `{_md_escape(s.test_id)}`: failing since run {first_fail + 1} of {s.runs} "
-                f"{_spark(s.history)} - {_md_escape(s.top_error) or '-'}"
+                f"`{_spark(s.history)}` - {_md_escape(s.top_error) or '-'}"
             )
         lines.append("")
     if broken:
@@ -75,7 +78,7 @@ def to_markdown(stats: list[TestStats], run_count: int, limit: int = 20) -> str:
         lines += [f"- `{_md_escape(s.test_id)}`: {_md_escape(s.top_error) or '-'}" for s in broken]
         lines.append("")
     if not flaky and not regressed and not broken:
-        lines += ["No flaky or failing tests found. 🎉", ""]
+        lines += ["No flaky or failing tests found.", ""]
     lines.append(
         "<sub>Flip rate = how often the result changed between consecutive runs. "
         "High flip rate means flaky; low flip rate with failures means it broke and stayed broken."
