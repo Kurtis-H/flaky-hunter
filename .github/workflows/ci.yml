@@ -30,6 +30,14 @@ jobs:
         run: pytest -q --cov=flaky_hunter --cov-report=term-missing --cov-fail-under=80 --junitxml=reports/junit.xml
       - name: Dependency vulnerability audit
         run: pip-audit --skip-editable
+      # People run action.yml in their own workflows, so every action it uses
+      # must be pinned to a commit, like this repo's own workflows.
+      - name: Actions in action.yml are pinned to a commit
+        if: matrix.python-version == '3.12'
+        run: |
+          if grep -nE 'uses: [^.][^@]*@[^ ]*$|uses: [^.][^@]*@v[0-9]' action.yml | grep -vE '@[0-9a-f]{40}( |$)'; then
+            echo "Pin these to a full commit SHA"; exit 1
+          fi
 
   # Dogfooding: run the Action on the example data so the README demo is always real.
   demo:
