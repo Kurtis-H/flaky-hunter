@@ -62,7 +62,7 @@ One CI run only produces one report, so the Action keeps a **rolling history of 
 
 - name: Hunt flaky tests
   if: always()               # run even when tests fail - that's when it matters
-  uses: Kurtis-H/flaky-hunter@v1.0.0 # or pin its commit SHA, as this repo's own workflows do
+  uses: Kurtis-H/flaky-hunter@v1.0.1 # or pin its commit SHA, as this repo's own workflows do
   with:
     junit: reports/junit.xml
     history-size: 30
