@@ -49,3 +49,13 @@ jobs:
         with:
           junit: examples/runs/*.xml
           cache-key-prefix: demo-${{ github.run_id }}
+          quarantine-file: quarantine.json
+      - name: The quarantine list holds the sample's flaky tests and no regression
+        run: |
+          python - <<'PY'
+          import json
+          tests = json.load(open("quarantine.json"))["tests"]
+          print("\n".join(t["test_id"] for t in tests))
+          assert tests, "nothing quarantined from the sample data"
+          assert all(t["flip_rate"] >= 0.3 for t in tests)
+          PY

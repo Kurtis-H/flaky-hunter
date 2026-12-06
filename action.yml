@@ -75,14 +75,14 @@ runs:
         ls -1 .flaky-history/*.xml | sort | head -n "-$HISTORY_SIZE" | xargs -r rm --
         extra=()
         [ "$FAIL_ON_FLAKY" = "true" ] && extra+=(--fail-on-flaky)
-        [ -n "$QUARANTINE_FILE" ] && extra+=(--quarantine-file "$QUARANTINE_FILE")
+        if [ -n "$QUARANTINE_FILE" ]; then extra+=(--quarantine-file "$QUARANTINE_FILE"); fi
         status=0
         flaky-hunter .flaky-history --format markdown --min-runs "$MIN_RUNS" \
           -o flaky-report.md "${extra[@]}" || status=$?
         cat flaky-report.md >> "$GITHUB_STEP_SUMMARY"
         echo "report=flaky-report.md" >> "$GITHUB_OUTPUT"
         echo "status=$status" >> "$GITHUB_OUTPUT"
-        [ -n "$QUARANTINE_FILE" ] && echo "quarantine=$QUARANTINE_FILE" >> "$GITHUB_OUTPUT"
+        if [ -n "$QUARANTINE_FILE" ]; then echo "quarantine=$QUARANTINE_FILE" >> "$GITHUB_OUTPUT"; fi
 
     - name: Save run history
       if: always()
