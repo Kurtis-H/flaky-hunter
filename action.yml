@@ -20,11 +20,17 @@ inputs:
   cache-key-prefix:
     description: Change this to keep separate histories (e.g. per test suite)
     default: flaky-hunter-history
+  quarantine-file:
+    description: Also write the quarantine list here (JSON), for test runners to read; empty for none
+    default: ""
 
 outputs:
   report:
     description: Path to the markdown report
     value: ${{ steps.run.outputs.report }}
+  quarantine:
+    description: Path to the quarantine list, when quarantine-file was given
+    value: ${{ steps.run.outputs.quarantine }}
 
 runs:
   using: composite
@@ -55,6 +61,7 @@ runs:
         HISTORY_SIZE: ${{ inputs.history-size }}
         MIN_RUNS: ${{ inputs.min-runs }}
         FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
+        QUARANTINE_FILE: ${{ inputs.quarantine-file }}
       run: |
         mkdir -p .flaky-history
         n=0
@@ -68,12 +75,14 @@ runs:
         ls -1 .flaky-history/*.xml | sort | head -n "-$HISTORY_SIZE" | xargs -r rm --
         extra=()
         [ "$FAIL_ON_FLAKY" = "true" ] && extra+=(--fail-on-flaky)
+        [ -n "$QUARANTINE_FILE" ] && extra+=(--quarantine-file "$QUARANTINE_FILE")
         status=0
         flaky-hunter .flaky-history --format markdown --min-runs "$MIN_RUNS" \
           -o flaky-report.md "${extra[@]}" || status=$?
         cat flaky-report.md >> "$GITHUB_STEP_SUMMARY"
         echo "report=flaky-report.md" >> "$GITHUB_OUTPUT"
         echo "status=$status" >> "$GITHUB_OUTPUT"
+        [ -n "$QUARANTINE_FILE" ] && echo "quarantine=$QUARANTINE_FILE" >> "$GITHUB_OUTPUT"
 
     - name: Save run history
       if: always()

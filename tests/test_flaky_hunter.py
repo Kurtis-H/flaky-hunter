@@ -224,3 +224,73 @@ def test_example_data_finds_planted_problems():
     assert by_id["tests.api.reviews::test_post_review"] == Status.REGRESSED
     assert by_id["tests.api.auth::test_token_expiry"] == Status.BROKEN
     assert by_id["tests.api.products::test_lists_products"] == Status.STABLE
+
+
+# --- quarantine list -----------------------------------------------------------
+
+
+def test_quarantine_file_lists_only_candidates(tmp_path):
+    import json
+
+    reports = tmp_path / "runs"
+    reports.mkdir()
+    flaky = ["pass", "fail", "pass", "fail", "pass", "fail"]
+    regressed = ["pass", "pass", "pass", "fail", "fail", "fail"]
+    for i, (a, b) in enumerate(zip(flaky, regressed, strict=True)):
+        write_run(
+            reports,
+            f"run-{i:02d}.xml",
+            {"tests.ui.shop::test_search": a, "tests.api::test_post": b},
+        )
+    out = tmp_path / "quarantine.json"
+    assert main([str(reports), "--quarantine-file", str(out)]) == EXIT_OK
+    data = json.loads(out.read_text())
+    assert data["version"] == 1
+    # The regression has to be fixed, not hidden: it never goes on the list.
+    assert [t["test_id"] for t in data["tests"]] == ["tests.ui.shop::test_search"]
+    assert data["tests"][0]["name"] == "test_search"
+    assert data["tests"][0]["flip_rate"] == 1.0
+
+
+def test_a_missing_or_foreign_quarantine_file_quarantines_nothing(tmp_path):
+    from flaky_hunter.quarantine import load_quarantine
+
+    assert load_quarantine(str(tmp_path / "absent.json")) == set()
+    (tmp_path / "junk.json").write_text("not json")
+    assert load_quarantine(str(tmp_path / "junk.json")) == set()
+    (tmp_path / "v9.json").write_text('{"version": 9, "tests": [{"test_id": "a::b"}]}')
+    assert load_quarantine(str(tmp_path / "v9.json")) == set()
+
+
+@pytest.mark.parametrize(
+    ("nodeid", "junit"),
+    [
+        ("tests/test_x.py::test_a", "tests.test_x::test_a"),
+        ("tests/api/test_x.py::TestA::test_b[1]", "tests.api.test_x.TestA::test_b[1]"),
+        ("test_top.py::test_c[a::b]", "test_top::test_c[a::b]"),
+    ],
+)
+def test_pytest_ids_match_what_junit_xml_writes(nodeid, junit):
+    from flaky_hunter.pytest_plugin import junit_id
+
+    assert junit_id(nodeid) == junit
+
+
+def test_the_pytest_plugin_lets_a_quarantined_test_fail_without_failing_the_run(pytester):
+    pytester.makepyfile(
+        test_sample="""
+        def test_flaky():
+            assert False
+
+        def test_solid():
+            assert False
+        """
+    )
+    pytester.makefile(
+        ".json",
+        quarantine='{"version": 1, "tests": [{"test_id": "test_sample::test_flaky"}]}',
+    )
+    result = pytester.runpytest(
+        "-p", "flaky_hunter.pytest_plugin", "--quarantine", "quarantine.json"
+    )
+    result.assert_outcomes(failed=1, xfailed=1)  # only the unquarantined failure counts

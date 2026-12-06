@@ -10,6 +10,7 @@ import sys
 from flaky_hunter import __version__
 from flaky_hunter.analyzer import Status, analyze
 from flaky_hunter.parser import ReportError, order_runs, parse_junit
+from flaky_hunter.quarantine import to_quarantine
 from flaky_hunter.report import to_json, to_markdown, to_text
 
 EXIT_OK, EXIT_FLAKY_FOUND, EXIT_USAGE = 0, 1, 2
@@ -39,6 +40,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--limit", type=int, default=20, help="Max flaky tests listed in markdown")
     p.add_argument("--fail-on-flaky", action="store_true", help="Exit 1 if any flaky test is found")
+    p.add_argument(
+        "--quarantine-file",
+        metavar="FILE",
+        help="Also write the quarantine candidates as JSON, for test runners to read",
+    )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = p.parse_args(argv)
 
@@ -70,6 +76,10 @@ def main(argv: list[str] | None = None) -> int:
             f.write(report)
     else:
         sys.stdout.write(report)
+
+    if args.quarantine_file:
+        with open(args.quarantine_file, "w", encoding="utf-8") as f:
+            f.write(to_quarantine(stats))
 
     if args.fail_on_flaky and any(s.status == Status.FLAKY for s in stats):
         return EXIT_FLAKY_FOUND

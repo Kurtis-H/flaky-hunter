@@ -77,6 +77,33 @@ There's no release tag yet, so pin a commit from `main`, as above. The report ap
     path: flaky-report.md
 ```
 
+## Quarantine
+
+A test that flips between pass and fail blocks every build it lands in, for reasons that have nothing to do with the change being built. `--quarantine-file` writes the quarantine candidates (flaky, 5+ runs, flipping at least 30% of the time) as JSON, and test runners read it back so those tests stop blocking while someone fixes them:
+
+```bash
+flaky-hunter reports/ --quarantine-file quarantine.json
+pytest -p flaky_hunter.pytest_plugin --quarantine quarantine.json
+```
+
+The pytest plugin marks each listed test `xfail` (not strict). It still runs and is still reported, so its history keeps building, and it drops off the list by itself once it's stable again. A test that **regressed** (passed, then failed every run) never goes on the list: that's a bug to fix, and quarantining it would hide it. Each entry says how flaky the test was and its most common error.
+
+For Playwright, build `grepInvert` from the titles:
+
+```ts
+// playwright.config.ts
+import { existsSync, readFileSync } from "node:fs";
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const quarantined: { name: string }[] = existsSync("quarantine.json")
+  ? JSON.parse(readFileSync("quarantine.json", "utf8")).tests
+  : [];
+export default defineConfig({
+  grepInvert: quarantined.length ? new RegExp(quarantined.map((t) => escape(t.name)).join("|")) : undefined,
+});
+```
+
+In the GitHub Action, set `quarantine-file: quarantine.json` and upload it, or read it in a later job.
+
 ## Design decisions
 
 - **Untrusted input is treated as untrusted.** Report files can come from pull requests, including forks. XML is parsed with `defusedxml` (blocking entity-expansion attacks like "billion laughs"), and test names and error messages are escaped before going into markdown, so a malicious test name can't inject HTML into a PR comment. Both behaviors have tests.
@@ -90,7 +117,7 @@ There's no release tag yet, so pin a commit from `main`, as above. The report ap
 
 - [ ] Detect which commit a regression started at (needs commit SHA per run)
 - [ ] Duration trends: flag tests that are getting slower
-- [ ] Quarantine list output that test runners can read to skip known-flaky tests
+- [x] Quarantine list output that test runners can read (`--quarantine-file`, and a pytest plugin)
 
 ## License
 
