@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flaky-hunter"
-version = "1.0.1"
+version = "1.1.0"
 description = "Find flaky tests by comparing JUnit XML reports across CI runs."
 readme = "README.md"
 license = { text = "MIT" }
@@ -16,6 +16,9 @@ dev = ["pytest>=8", "ruff>=0.6", "pytest-cov>=5", "mypy>=1.10", "pip-audit>=2.7"
 
 [project.scripts]
 flaky-hunter = "flaky_hunter.cli:main"
+
+# `pytest -p flaky_hunter.pytest_plugin` loads it explicitly; it isn't
+# registered as an entry point, so installing flaky-hunter changes no one's runs.
 
 [tool.setuptools.packages.find]
 where = ["src"]
