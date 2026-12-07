@@ -98,6 +98,26 @@ def test_orders_runs_by_timestamp_not_filename(tmp_path):
     assert [r.source for r in order_runs([later, earlier])] == ["b.xml", "a.xml"]
 
 
+def test_orders_runs_from_different_time_zones_by_the_real_instant(tmp_path):
+    # 10:00 at UTC+2 is 08:00 UTC, an hour before 09:00 UTC. Dropping the
+    # offsets instead of converting them put it second.
+    utc = parse_junit(
+        str(write_run(tmp_path, "a.xml", {"A::t": "pass"}, "2026-11-01T09:00:00+00:00"))
+    )
+    plus_two = parse_junit(
+        str(write_run(tmp_path, "b.xml", {"A::t": "pass"}, "2026-11-01T10:00:00+02:00"))
+    )
+    assert [r.source for r in order_runs([utc, plus_two])] == ["b.xml", "a.xml"]
+
+
+def test_reads_a_timestamp_without_an_offset_as_utc(tmp_path):
+    naive = parse_junit(str(write_run(tmp_path, "a.xml", {"A::t": "pass"}, "2026-11-01T08:30:00")))
+    plus_two = parse_junit(
+        str(write_run(tmp_path, "b.xml", {"A::t": "pass"}, "2026-11-01T10:00:00+02:00"))
+    )
+    assert [r.source for r in order_runs([naive, plus_two])] == ["b.xml", "a.xml"]
+
+
 def test_falls_back_to_filename_order_without_timestamps(tmp_path):
     b = parse_junit(str(write_run(tmp_path, "b.xml", {"A::t": "pass"})))
     a = parse_junit(str(write_run(tmp_path, "a.xml", {"A::t": "pass"})))

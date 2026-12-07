@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from defusedxml import ElementTree as SafeET
@@ -109,12 +109,13 @@ def parse_junit(path: str) -> Run:
 def order_runs(runs: list[Run]) -> list[Run]:
     """Oldest first. Uses report timestamps when every run has one, otherwise file names."""
     if runs and all(r.timestamp for r in runs):
-        # Normalise naive and aware datetimes so they compare cleanly.
-        return sorted(
-            runs,
-            key=lambda r: (
-                r.timestamp.replace(tzinfo=None) if r.timestamp else datetime.min,
-                r.source,
-            ),
-        )
+        # Compare instants: convert each offset to UTC (dropping it would put
+        # 10:00+02:00 after 09:00Z), and read a timestamp with none as UTC.
+        return sorted(runs, key=lambda r: (_utc(r.timestamp), r.source))
     return sorted(runs, key=lambda r: r.source)
+
+
+def _utc(ts: datetime | None) -> datetime:
+    """The instant as UTC; no offset means UTC. Only called once every run has a timestamp."""
+    assert ts is not None
+    return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
