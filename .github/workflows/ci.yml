@@ -28,6 +28,14 @@ jobs:
         run: mypy --ignore-missing-imports src
       - name: Tests with coverage (fails under 80%)
         run: pytest -q --cov=flaky_hunter --cov-report=term-missing --cov-fail-under=80 --junitxml=reports/junit.xml
+      - name: Hunt flaky tests across recent runs (flaky-hunter)
+        # Keeps the last 30 runs' reports in the Actions cache and flags tests that
+        # flip between pass and fail; the count is left as a notice on this check run.
+        if: always()
+        uses: ./ # this commit's own Action: flaky-hunter checks its own tests
+        with:
+          junit: reports/junit.xml
+          cache-key-prefix: flaky-self-py${{ matrix.python-version }}
       - name: Dependency vulnerability audit
         run: pip-audit --skip-editable
       # People run action.yml in their own workflows, so every action it uses
