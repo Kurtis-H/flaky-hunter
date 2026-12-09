@@ -9,3 +9,4 @@ flaky-report.md
 build/
 dist/
 mutants/
+crash-*

@@ -434,3 +434,45 @@ def test_a_quarantined_name_keeps_a_parameter_that_holds_a_double_colon(tmp_path
         runs.append(parse_junit(str(path)))
     data = json.loads(to_quarantine(analyze(runs)))
     assert data["tests"][0]["name"] == "test_y[a::b]"
+
+
+# --- found by fuzzing (Atheris, Dec 2026) -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        '<?xml version="1.0" encoding="uft-8"?>',  # LookupError
+        '<?xml version="1.0" encoding="no-such-codec"?>',
+        '<?xml version="1.0" encoding="shift_jis"?>',  # ValueError: multi-byte encodings...
+    ],
+)
+def test_an_unknown_encoding_is_refused_like_any_bad_file(tmp_path, header):
+    # The parser raised LookupError, which the CLI didn't expect: one report with a
+    # typo in its XML declaration stopped the whole run instead of being skipped.
+    path = tmp_path / "r.xml"
+    path.write_text(header + '<testsuite><testcase classname="A" name="t"/></testsuite>')
+    with pytest.raises(ReportError):
+        parse_junit(str(path))
+
+
+def test_the_cli_skips_a_file_with_an_unknown_encoding(tmp_path, capsys):
+    write_run(tmp_path, "good-1.xml", {"A::t": "pass"})
+    (tmp_path / "bad.xml").write_text('<?xml version="1.0" encoding="uft-8"?><testsuite/>')
+    assert main([str(tmp_path)]) == EXIT_OK
+    assert "bad.xml" in capsys.readouterr().err
+
+
+def test_suites_with_and_without_a_time_zone_in_one_file_still_parse(tmp_path):
+    # Two suites, one timestamp with an offset and one without: comparing them raised
+    # TypeError (naive vs aware) and stopped the run. Found by fuzzing.
+    path = tmp_path / "r.xml"
+    path.write_text(
+        "<testsuites>"
+        '<testsuite timestamp="2026-12-01T10:00:00"><testcase classname="A" name="t"/></testsuite>'
+        '<testsuite timestamp="2026-12-01T09:00:00+00:00">'
+        '<testcase classname="A" name="u"/></testsuite>'
+        "</testsuites>"
+    )
+    run = parse_junit(str(path))
+    assert run.timestamp is not None and run.timestamp.hour == 9

@@ -74,6 +74,11 @@ def parse_junit(path: str) -> Run:
         raise ReportError(f"{path}: rejected unsafe XML ({type(exc).__name__})") from exc
     except (SafeET.ParseError, OSError) as exc:
         raise ReportError(f"{path}: {exc}") from exc
+    except (LookupError, ValueError) as exc:
+        # An XML declaration naming an encoding Python doesn't know ("uft-8": LookupError)
+        # or that its XML parser can't read ("shift_jis": ValueError). Found by fuzzing:
+        # both escaped and stopped the whole run.
+        raise ReportError(f"{path}: {exc}") from exc
 
     suites = [root] if root.tag == "testsuite" else root.iter("testsuite")
     if root.tag not in ("testsuite", "testsuites"):
@@ -102,7 +107,9 @@ def parse_junit(path: str) -> Run:
         ts = _parse_timestamp(root.get("timestamp"))
         if ts:
             timestamps.append(ts)
-    run.timestamp = min(timestamps) if timestamps else None
+    # Suites can mix timestamps with and without an offset: compare them as UTC instants
+    # (a plain min() raised TypeError; found by fuzzing).
+    run.timestamp = min(timestamps, key=_utc) if timestamps else None
     return run
 
 
