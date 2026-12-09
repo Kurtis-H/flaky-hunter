@@ -68,7 +68,21 @@ One CI run only produces one report, so the Action keeps a **rolling history of 
     history-size: 30
 ```
 
-There's no release tag yet, so pin a commit from `main`, as above. The report appears in the job summary. To also post it as a PR comment:
+There's no release tag yet, so pin a commit from `main`, as above.
+
+**Maven, Gradle and other one-file-per-class reports.** Surefire writes a `TEST-<class>.xml` per test class, so a single CI run is a directory of files. Set `run-per-dir: "true"` and the Action stores everything it's given in one step as one run (the CLI equivalent is `flaky-hunter --run-per-dir RUNS_DIR`, where each subdirectory is a run):
+
+```yaml
+- uses: Kurtis-H/flaky-hunter@<commit>
+  if: always()
+  with:
+    junit: target/surefire-reports/*.xml
+    run-per-dir: "true"
+```
+
+Without it, 30 runs of 40 classes would read as 1,200 one-class "runs", and no test would appear in enough of them to be judged.
+
+Every analysis also writes a one-line notice on the check run, such as `2 flaky of 118 tests over 30 runs`, so a dashboard can read the result through the API without downloading anything. The report appears in the job summary. To also post it as a PR comment:
 
 ```yaml
 - uses: marocchino/sticky-pull-request-comment@v2

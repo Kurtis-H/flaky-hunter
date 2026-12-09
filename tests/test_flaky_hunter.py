@@ -476,3 +476,64 @@ def test_suites_with_and_without_a_time_zone_in_one_file_still_parse(tmp_path):
     )
     run = parse_junit(str(path))
     assert run.timestamp is not None and run.timestamp.hour == 9
+
+
+# ---------- one directory per run (Maven Surefire writes one file per test class) ----------
+
+
+def _surefire_run(root: Path, run: str, classes: dict[str, str], timestamp: str) -> None:
+    """A run as Surefire leaves it: one TEST-<class>.xml per test class."""
+    d = root / run / "target" / "surefire-reports"
+    d.mkdir(parents=True)
+    for cls, outcome in classes.items():
+        body = "<failure message='boom'/>" if outcome == "fail" else ""
+        (d / f"TEST-{cls}.xml").write_text(
+            f'<testsuite name="{cls}" timestamp="{timestamp}">'
+            f'<testcase classname="{cls}" name="t">{body}</testcase></testsuite>'
+        )
+
+
+def _surefire_history(tmp_path: Path) -> Path:
+    root = tmp_path / "runs"
+    # OrderTest flips between runs; VenueTest always passes.
+    for i, outcome in enumerate(["pass", "fail", "pass", "fail"]):
+        _surefire_run(
+            root,
+            f"run-{i}",
+            {"OrderTest": outcome, "VenueTest": "pass"},
+            f"2026-12-0{i + 1}T09:00:00",
+        )
+    return root
+
+
+def test_each_subdirectory_is_one_run_when_asked(tmp_path, capsys):
+    root = _surefire_history(tmp_path)
+    assert main([str(root), "--run-per-dir", "--format", "json"]) == EXIT_OK
+    import json
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["runs"] == 4
+    by_id = {t["test_id"]: t["status"] for t in report["tests"]}
+    assert by_id == {"OrderTest::t": "flaky", "VenueTest::t": "stable"}
+
+
+def test_without_it_every_class_file_counts_as_a_run(tmp_path, capsys):
+    # Why the option exists: 4 runs of 2 classes read as 8 one-test "runs", and no test
+    # appears in enough of them to be judged.
+    root = _surefire_history(tmp_path)
+    main([str(root), "--format", "json"])
+    import json
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["runs"] == 8
+
+
+def test_a_bad_file_in_a_run_is_skipped_and_the_run_kept(tmp_path, capsys):
+    root = _surefire_history(tmp_path)
+    (root / "run-0" / "target" / "surefire-reports" / "broken.xml").write_text("<testsuite")
+    assert main([str(root), "--run-per-dir", "--format", "json"]) == EXIT_OK
+    import json
+
+    out = capsys.readouterr()
+    assert json.loads(out.out)["runs"] == 4
+    assert "broken.xml" in out.err

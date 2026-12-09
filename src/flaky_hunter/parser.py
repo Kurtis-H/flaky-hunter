@@ -7,6 +7,7 @@ parser is exposed to entity-expansion attacks ("billion laughs").
 
 from __future__ import annotations
 
+import glob
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -109,6 +110,36 @@ def parse_junit(path: str) -> Run:
             timestamps.append(ts)
     # Suites can mix timestamps with and without an offset: compare them as UTC instants
     # (a plain min() raised TypeError; found by fuzzing).
+    run.timestamp = min(timestamps, key=_utc) if timestamps else None
+    return run
+
+
+def parse_run_dir(path: str, warn=None) -> Run:
+    """Every JUnit file under one directory as a single run.
+
+    Maven Surefire and Gradle write one file per test class, so one CI run is a directory of
+    files, not one file. A file that can't be read is skipped (reported through warn) and the
+    run kept; a directory with no readable file is refused like a bad report.
+    """
+    files = sorted(glob.glob(os.path.join(path, "**", "*.xml"), recursive=True))
+    run = Run(source=os.path.basename(os.path.normpath(path)), timestamp=None)
+    timestamps = []
+    for file in files:
+        try:
+            part = parse_junit(file)
+        except ReportError as exc:
+            if warn:
+                warn(exc)
+            continue
+        if part.timestamp:
+            timestamps.append(part.timestamp)
+        for test_id, result in part.results.items():
+            existing = run.results.get(test_id)
+            if existing and existing.outcome == Outcome.FAILED:
+                continue
+            run.results[test_id] = result
+    if not run.results and not timestamps:
+        raise ReportError(f"{path}: no readable JUnit reports in this run's directory")
     run.timestamp = min(timestamps, key=_utc) if timestamps else None
     return run
 

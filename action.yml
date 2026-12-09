@@ -23,6 +23,11 @@ inputs:
   quarantine-file:
     description: Also write the quarantine list here (JSON), for test runners to read; empty for none
     default: ""
+  run-per-dir:
+    description: >-
+      Treat all the files this step is given as one run (for Maven Surefire and Gradle,
+      which write one file per test class). Without it, each file is a run.
+    default: "false"
 
 outputs:
   report:
@@ -62,24 +67,48 @@ runs:
         MIN_RUNS: ${{ inputs.min-runs }}
         FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
         QUARANTINE_FILE: ${{ inputs.quarantine-file }}
+        RUN_PER_DIR: ${{ inputs.run-per-dir }}
       run: |
         mkdir -p .flaky-history
         n=0
         shopt -s globstar nullglob
+        run="run-$(printf '%012d' "$GITHUB_RUN_NUMBER")-$GITHUB_RUN_ATTEMPT"
+        if [ "$RUN_PER_DIR" = "true" ]; then
+          # One directory per run; a second call in the same run gets its own directory.
+          dest=".flaky-history/$run"
+          i=1; while [ -e "$dest" ]; do i=$((i + 1)); dest=".flaky-history/$run-$i"; done
+          mkdir -p "$dest"
+        fi
         for f in $JUNIT; do
           n=$((n + 1))
-          cp "$f" ".flaky-history/run-$(printf '%012d' "$GITHUB_RUN_NUMBER")-$GITHUB_RUN_ATTEMPT-$n.xml"
+          if [ "$RUN_PER_DIR" = "true" ]; then cp "$f" "$dest/$n-$(basename "$f")"
+          else cp "$f" ".flaky-history/$run-$n.xml"; fi
         done
         [ "$n" -gt 0 ] || { echo "::warning::flaky-hunter: no JUnit files matched '$JUNIT'"; exit 0; }
-        # Keep only the newest runs (file names sort by run number).
-        ls -1 .flaky-history/*.xml | sort | head -n "-$HISTORY_SIZE" | xargs -r rm --
+        # Keep only the newest runs (names sort by run number).
         extra=()
+        if [ "$RUN_PER_DIR" = "true" ]; then
+          ls -1d .flaky-history/run-*/ | sort | head -n "-$HISTORY_SIZE" | xargs -r rm -rf --
+          extra+=(--run-per-dir)
+        else
+          ls -1 .flaky-history/*.xml | sort | head -n "-$HISTORY_SIZE" | xargs -r rm --
+        fi
         [ "$FAIL_ON_FLAKY" = "true" ] && extra+=(--fail-on-flaky)
         if [ -n "$QUARANTINE_FILE" ]; then extra+=(--quarantine-file "$QUARANTINE_FILE"); fi
         status=0
         flaky-hunter .flaky-history --format markdown --min-runs "$MIN_RUNS" \
           -o flaky-report.md "${extra[@]}" || status=$?
         cat flaky-report.md >> "$GITHUB_STEP_SUMMARY"
+        # One line others can read without downloading anything: an annotation on the check run.
+        # (--run-per-dir is the only extra that changes what is read; the others only add outputs.)
+        per_dir=(); [ "$RUN_PER_DIR" = "true" ] && per_dir=(--run-per-dir)
+        flaky-hunter .flaky-history --format json --min-runs "$MIN_RUNS" "${per_dir[@]}" -o flaky-report.json || true
+        [ -f flaky-report.json ] && python3 - <<'PY'
+        import json
+        r = json.load(open("flaky-report.json"))
+        flaky = sum(t["status"] == "flaky" for t in r["tests"])
+        print(f"::notice title=flaky-hunter::{flaky} flaky of {len(r['tests'])} tests over {r['runs']} runs")
+        PY
         echo "report=flaky-report.md" >> "$GITHUB_OUTPUT"
         echo "status=$status" >> "$GITHUB_OUTPUT"
         if [ -n "$QUARANTINE_FILE" ]; then echo "quarantine=$QUARANTINE_FILE" >> "$GITHUB_OUTPUT"; fi
