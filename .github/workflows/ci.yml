@@ -28,6 +28,14 @@ jobs:
         run: mypy --ignore-missing-imports src
       - name: Tests with coverage (fails under 80%)
         run: pytest -q --cov=flaky_hunter --cov-report=term-missing --cov-fail-under=80 --junitxml=reports/junit.xml
+      - name: Hunt flaky tests across recent runs (flaky-hunter)
+        # Keeps the last 30 runs' reports in the Actions cache and flags tests that
+        # flip between pass and fail; the count is left as a notice on this check run.
+        if: always()
+        uses: ./ # this commit's own Action: flaky-hunter checks its own tests
+        with:
+          junit: reports/junit.xml
+          cache-key-prefix: flaky-self-py${{ matrix.python-version }}
       - name: Dependency vulnerability audit
         run: pip-audit --skip-editable
       # People run action.yml in their own workflows, so every action it uses
@@ -49,6 +57,7 @@ jobs:
         with:
           junit: examples/runs/*.xml
           cache-key-prefix: demo-${{ github.run_id }}
+          notice-title: flaky-hunter demo
           quarantine-file: quarantine.json
       - name: The quarantine list holds the sample's flaky tests and no regression
         run: |
@@ -78,13 +87,13 @@ jobs:
           done
       # Four calls in one job stand in for four CI runs; each call adds one run directory.
       - uses: ./
-        with: { junit: "sf/1/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}" }
+        with: { junit: "sf/1/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}", notice-title: "flaky-hunter demo" }
       - uses: ./
-        with: { junit: "sf/2/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}" }
+        with: { junit: "sf/2/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}", notice-title: "flaky-hunter demo" }
       - uses: ./
-        with: { junit: "sf/3/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}" }
+        with: { junit: "sf/3/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}", notice-title: "flaky-hunter demo" }
       - uses: ./
-        with: { junit: "sf/4/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}" }
+        with: { junit: "sf/4/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}", notice-title: "flaky-hunter demo" }
       - name: Four runs of two tests, not eight runs of one; only OrderTest is flaky
         run: |
           python3 - <<'PY'
