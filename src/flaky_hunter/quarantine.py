@@ -30,8 +30,9 @@ def to_quarantine(stats: Iterable[TestStats], now: datetime | None = None) -> st
     tests = [
         {
             "test_id": s.test_id,
-            # The part after "::": a pytest test's name, a Playwright test's title.
-            "name": s.test_id.rpartition("::")[2],
+            # Everything after the first "::": a pytest test's name, a Playwright test's
+            # title. The class part never holds "::", but a parameter can ("test_y[a::b]").
+            "name": s.test_id.partition("::")[2],
             "runs": s.runs,
             "fail_rate": round(s.fail_rate, 4),
             "flip_rate": round(s.flip_rate, 4),

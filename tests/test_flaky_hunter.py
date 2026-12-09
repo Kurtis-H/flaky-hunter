@@ -269,6 +269,8 @@ def test_quarantine_file_lists_only_candidates(tmp_path):
     # The regression has to be fixed, not hidden: it never goes on the list.
     assert [t["test_id"] for t in data["tests"]] == ["tests.ui.shop::test_search"]
     assert data["tests"][0]["name"] == "test_search"
+    assert data["tests"][0]["runs"] == 6
+    assert data["tests"][0]["fail_rate"] == 0.5
     assert data["tests"][0]["flip_rate"] == 1.0
 
 
@@ -302,15 +304,133 @@ def test_the_pytest_plugin_lets_a_quarantined_test_fail_without_failing_the_run(
         def test_flaky():
             assert False
 
+        def test_flaky_passing_today():
+            assert True
+
         def test_solid():
             assert False
+
+        def test_fine():
+            assert True
         """
     )
     pytester.makefile(
         ".json",
-        quarantine='{"version": 1, "tests": [{"test_id": "test_sample::test_flaky"}]}',
+        quarantine='{"version": 1, "tests": [{"test_id": "test_sample::test_flaky"},'
+        ' {"test_id": "test_sample::test_flaky_passing_today"}]}',
     )
     result = pytester.runpytest(
-        "-p", "flaky_hunter.pytest_plugin", "--quarantine", "quarantine.json"
+        "-p", "flaky_hunter.pytest_plugin", "--quarantine", "quarantine.json", "-rxX"
     )
-    result.assert_outcomes(failed=1, xfailed=1)  # only the unquarantined failure counts
+    # Only the unquarantined failure counts. A quarantined test that passes is reported
+    # as xpassed, not failed (strict=False): a flaky test passing is no news. Each test
+    # gets a different outcome, so marking the wrong ones can't give the same counts
+    # (mutation testing found the old version could: it had two failing tests).
+    result.assert_outcomes(failed=1, passed=1, xfailed=1, xpassed=1)
+    result.stdout.fnmatch_lines(["*XFAIL*test_flaky*quarantined by flaky-hunter*"])
+
+
+# --- added from mutation testing (Dec 2026) ---------------------------------------
+# Each test below kills mutants that survived the suite: changes to the code that no
+# existing test noticed.
+
+
+def test_one_failure_after_passes_is_a_regression_not_a_recovery(tmp_path):
+    (stats,) = analyze(runs_from(tmp_path, ["pass", "pass", "pass", "pass", "fail"]))
+    assert stats.status == Status.REGRESSED
+    (tmp_path / "b").mkdir()
+    (stats,) = analyze(runs_from(tmp_path / "b", ["fail", "fail", "fail", "fail", "pass"]))
+    assert stats.status == Status.RECOVERED
+
+
+def test_a_skipped_test_does_not_hide_the_rest_of_its_run(tmp_path):
+    runs = [
+        parse_junit(str(write_run(tmp_path, f"r{i}.xml", {"A::skipped": "skip", "A::later": r})))
+        for i, r in enumerate(["pass", "pass", "pass"])
+    ]
+    assert [(s.test_id, s.runs) for s in analyze(runs)] == [("A::later", 3)]
+
+
+def test_the_most_frequent_error_is_the_one_reported(tmp_path):
+    runs = []
+    for i, message in enumerate(["timeout", "timeout", "assert 1 == 2", "timeout"]):
+        path = tmp_path / f"r{i}.xml"
+        path.write_text(
+            f'<testsuite><testcase classname="A" name="t"><failure message="{message}"/>'
+            "</testcase></testsuite>"
+        )
+        runs.append(parse_junit(str(path)))
+    (stats,) = analyze(runs)
+    assert stats.errors[error_signature("timeout")] == 3
+    assert stats.top_error == error_signature("timeout")
+
+
+def test_flaky_tests_are_ranked_by_flip_rate_then_fail_rate(tmp_path):
+    sequences = {
+        "A::rarely": ["pass", "pass", "pass", "fail", "pass", "pass"],  # 2 flips of 5
+        "A::always": ["pass", "fail", "pass", "fail", "pass", "fail"],  # 5 flips of 5
+        "A::often": ["fail", "pass", "fail", "pass", "fail", "fail"],  # 4 flips, more failures
+        "A::often2": ["pass", "fail", "pass", "fail", "pass", "pass"],  # 4 flips, fewer
+    }
+    runs = [
+        parse_junit(
+            str(write_run(tmp_path, f"r{i}.xml", {t: seq[i] for t, seq in sequences.items()}))
+        )
+        for i in range(6)
+    ]
+    assert [s.test_id for s in analyze(runs)] == ["A::always", "A::often", "A::often2", "A::rarely"]
+
+
+def test_markdown_escapes_backslashes_angle_brackets_backticks_and_newlines(tmp_path):
+    runs = []
+    for i, result in enumerate(["pass", "fail", "pass", "fail"]):
+        failure = '<failure message="a\\b &gt; c `code`"/>' if result == "fail" else ""
+        path = tmp_path / f"r{i}.xml"
+        path.write_text(
+            f'<testsuite><testcase classname="A" name="t&#10;x">{failure}</testcase></testsuite>'
+        )
+        runs.append(parse_junit(str(path)))
+    md = to_markdown(analyze(runs), len(runs))
+    row = next(line for line in md.splitlines() if "A::t" in line and "|" in line)
+    assert "a\\\\b" in row
+    assert "&gt; c" in row and "> c" not in row
+    assert "'code'" in row and "`code`" not in row
+    assert "A::t x" in row, "a newline in a test name must not split the table row"
+
+
+def test_a_test_without_a_class_is_named_by_its_name_alone(tmp_path):
+    path = tmp_path / "r.xml"
+    path.write_text('<testsuite><testcase name="lonely"/></testsuite>')
+    (result,) = parse_junit(str(path)).results.values()
+    assert result.test_id == "lonely"
+
+
+def test_a_failure_without_a_message_uses_its_text(tmp_path):
+    path = tmp_path / "r.xml"
+    path.write_text(
+        '<testsuite><testcase classname="A" name="t"><failure>boom</failure></testcase></testsuite>'
+    )
+    (result,) = parse_junit(str(path)).results.values()
+    assert result.outcome == Outcome.FAILED
+    assert result.message == "boom"
+    path.write_text('<testsuite><testcase classname="A" name="t"/></testsuite>')
+    (result,) = parse_junit(str(path)).results.values()
+    assert result.message == ""
+
+
+def test_a_quarantined_name_keeps_a_parameter_that_holds_a_double_colon(tmp_path):
+    import json
+
+    from flaky_hunter.quarantine import to_quarantine
+
+    runs = []
+    for i, result in enumerate(["pass", "fail"] * 3):
+        failure = '<failure message="boom"/>' if result == "fail" else ""
+        path = tmp_path / f"r{i}.xml"
+        path.write_text(
+            f'<testsuite><testcase classname="tests.api.x" name="test_y[a::b]">{failure}'
+            "</testcase></testsuite>"
+        )
+        runs.append(parse_junit(str(path)))
+    data = json.loads(to_quarantine(analyze(runs)))
+    assert data["tests"][0]["name"] == "test_y[a::b]"

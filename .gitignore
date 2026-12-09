@@ -8,3 +8,4 @@ reports/
 flaky-report.md
 build/
 dist/
+mutants/
