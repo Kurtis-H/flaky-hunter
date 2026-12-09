@@ -104,6 +104,18 @@ export default defineConfig({
 
 In the GitHub Action, set `quarantine-file: quarantine.json` and upload it, or read it in a later job.
 
+## Testing the tester
+
+flaky-hunter reads XML written by other tools, so its own tests go past examples:
+
+- **Fuzzing ([Atheris](https://github.com/google/atheris)).** [`fuzz/fuzz_parser.py`](fuzz/fuzz_parser.py) feeds coverage-guided random bytes through parsing, analysis and every report format. The rule: any input either parses or is refused with a clear error, and nothing else may escape. The first local runs found three crashes, and each one would have stopped a whole run instead of skipping one bad file:
+  - an XML declaration with a misspelled encoding (`uft-8`), which raised `LookupError`;
+  - an encoding the XML parser can't read (`utf-7`), which raised `ValueError`;
+  - one file mixing suite timestamps with and without a time zone, which raised `TypeError` when the two were compared.
+
+  Each is now a regression test, and CI fuzzes for three minutes on every change.
+- **Mutation testing ([mutmut](https://github.com/boxed/mutmut)).** CI fails if fewer than 58% of mutants are killed (61% today). Mutation testing found that the quarantine plugin's test passed with the quarantine inverted, and that a test named `test_y[a::b]` was saved as `b]`. Both are fixed.
+
 ## Design decisions
 
 - **Untrusted input is treated as untrusted.** Report files can come from pull requests, including forks. XML is parsed with `defusedxml` (blocking entity-expansion attacks like "billion laughs"), and test names and error messages are escaped before going into markdown, so a malicious test name can't inject HTML into a PR comment. Both behaviors have tests.

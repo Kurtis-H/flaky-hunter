@@ -83,3 +83,27 @@ jobs:
           total=$(mutmut results --all true | grep -cE ": (killed|survived|timeout|no tests|suspicious)" || true)
           echo "Mutation score: $killed of $total killed" | tee -a "$GITHUB_STEP_SUMMARY"
           python -c "import sys; k, t = $killed, $total; sys.exit(0 if t and k / t >= 0.58 else 1)"
+
+  fuzz:
+    name: Fuzz the JUnit parser (Atheris)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -e . "atheris==3.1.0"
+      - name: Three minutes of coverage-guided fuzzing from the example reports
+        # Any input must parse or be refused with ReportError, then analyse and render.
+        # The first local runs found three crashes, now regression tests.
+        run: |
+          mkdir -p corpus && cp examples/runs/*.xml corpus/
+          python fuzz/fuzz_parser.py -max_total_time=180 -max_len=4096 corpus
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crash
+          path: crash-*
