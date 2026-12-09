@@ -57,6 +57,7 @@ jobs:
         with:
           junit: examples/runs/*.xml
           cache-key-prefix: demo-${{ github.run_id }}
+          notice-title: flaky-hunter demo
           quarantine-file: quarantine.json
       - name: The quarantine list holds the sample's flaky tests and no regression
         run: |
@@ -86,13 +87,13 @@ jobs:
           done
       # Four calls in one job stand in for four CI runs; each call adds one run directory.
       - uses: ./
-        with: { junit: "sf/1/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}" }
+        with: { junit: "sf/1/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}", notice-title: "flaky-hunter demo" }
       - uses: ./
-        with: { junit: "sf/2/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}" }
+        with: { junit: "sf/2/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}", notice-title: "flaky-hunter demo" }
       - uses: ./
-        with: { junit: "sf/3/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}" }
+        with: { junit: "sf/3/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}", notice-title: "flaky-hunter demo" }
       - uses: ./
-        with: { junit: "sf/4/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}" }
+        with: { junit: "sf/4/*.xml", run-per-dir: "true", cache-key-prefix: "perdir-${{ github.run_id }}", notice-title: "flaky-hunter demo" }
       - name: Four runs of two tests, not eight runs of one; only OrderTest is flaky
         run: |
           python3 - <<'PY'

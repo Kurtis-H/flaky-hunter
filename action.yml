@@ -23,6 +23,11 @@ inputs:
   quarantine-file:
     description: Also write the quarantine list here (JSON), for test runners to read; empty for none
     default: ""
+  notice-title:
+    description: >-
+      Title of the one-line notice left on the check run. Dashboards look for
+      "flaky-hunter"; give demos or sample data another title so they aren't read as real.
+    default: flaky-hunter
   run-per-dir:
     description: >-
       Treat all the files this step is given as one run (for Maven Surefire and Gradle,
@@ -68,6 +73,7 @@ runs:
         FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
         QUARANTINE_FILE: ${{ inputs.quarantine-file }}
         RUN_PER_DIR: ${{ inputs.run-per-dir }}
+        NOTICE_TITLE: ${{ inputs.notice-title }}
       run: |
         mkdir -p .flaky-history
         n=0
@@ -107,7 +113,9 @@ runs:
         import json
         r = json.load(open("flaky-report.json"))
         flaky = sum(t["status"] == "flaky" for t in r["tests"])
-        print(f"::notice title=flaky-hunter::{flaky} flaky of {len(r['tests'])} tests over {r['runs']} runs")
+        import os
+        title = os.environ["NOTICE_TITLE"].replace(":", " ").replace(",", " ")
+        print(f"::notice title={title}::{flaky} flaky of {len(r['tests'])} tests over {r['runs']} runs")
         PY
         echo "report=flaky-report.md" >> "$GITHUB_OUTPUT"
         echo "status=$status" >> "$GITHUB_OUTPUT"
