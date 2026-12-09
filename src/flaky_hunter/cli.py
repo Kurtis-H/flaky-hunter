@@ -9,7 +9,7 @@ import sys
 
 from flaky_hunter import __version__
 from flaky_hunter.analyzer import Status, analyze
-from flaky_hunter.parser import ReportError, order_runs, parse_junit
+from flaky_hunter.parser import ReportError, order_runs, parse_junit, parse_run_dir
 from flaky_hunter.quarantine import to_quarantine
 from flaky_hunter.report import to_json, to_markdown, to_text
 
@@ -33,6 +33,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "paths", nargs="+", help="JUnit XML files, globs or directories (one file per run)"
     )
+    p.add_argument(
+        "--run-per-dir",
+        action="store_true",
+        help="Each subdirectory of PATHS is one run, its XML files merged "
+        "(Maven Surefire and Gradle write one file per test class)",
+    )
     p.add_argument("--format", choices=["markdown", "json", "text"], default="text")
     p.add_argument("--output", "-o", help="Write the report to a file instead of stdout")
     p.add_argument(
@@ -48,17 +54,36 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = p.parse_args(argv)
 
-    files = _expand(args.paths)
-    if not files:
-        print("flaky-hunter: no report files matched", file=sys.stderr)
-        return EXIT_USAGE
+    def skip(exc: ReportError) -> None:
+        print(f"flaky-hunter: skipping {exc}", file=sys.stderr)
 
     runs = []
-    for path in files:
-        try:
-            runs.append(parse_junit(path))
-        except ReportError as exc:
-            print(f"flaky-hunter: skipping {exc}", file=sys.stderr)
+    if args.run_per_dir:
+        dirs = sorted(
+            os.path.join(root, d)
+            for root in args.paths
+            if os.path.isdir(root)
+            for d in os.listdir(root)
+            if os.path.isdir(os.path.join(root, d))
+        )
+        if not dirs:
+            print("flaky-hunter: no run directories found", file=sys.stderr)
+            return EXIT_USAGE
+        for d in dirs:
+            try:
+                runs.append(parse_run_dir(d, warn=skip))
+            except ReportError as exc:
+                skip(exc)
+    else:
+        files = _expand(args.paths)
+        if not files:
+            print("flaky-hunter: no report files matched", file=sys.stderr)
+            return EXIT_USAGE
+        for path in files:
+            try:
+                runs.append(parse_junit(path))
+            except ReportError as exc:
+                skip(exc)
     if not runs:
         print("flaky-hunter: no readable reports", file=sys.stderr)
         return EXIT_USAGE
